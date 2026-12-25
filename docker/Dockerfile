@@ -38,12 +38,16 @@ RUN pnpm run --filter biliLive-tools build:webui
 FROM base AS backend-build
 RUN pnpm run --filter bililive-cli build && cd packages/CLI && node ./scripts/removeDev.js
 
-# 下载二进制依赖
-RUN pnpm run install:bin
+# 下载二进制依赖（解压 .tar.xz 需要 xz-utils）
+RUN apt-get update && apt-get install -y --no-install-recommends xz-utils && \
+    rm -rf /var/lib/apt/lists/* && \
+    pnpm run install:bin
 
-# 下载字体文件
-RUN curl -L -o /usr/local/share/fonts/NotoSansSC-Regular.ttf https://github.com/renmu123/biliLive-tools/releases/download/0.2.1/NotoSansSC-Regular.ttf && \
-    curl -L -o /usr/local/share/fonts/NotoEmoji-Regular.ttf https://github.com/renmu123/biliLive-tools/releases/download/0.2.1/NotoEmoji-Regular.ttf
+# 下载字体文件（原 renmu123 release 已下线，改用 Google Fonts 官方源）
+RUN curl -fL --retry 3 -o /usr/local/share/fonts/NotoSansSC-Regular.ttf \
+      'https://raw.githubusercontent.com/google/fonts/main/ofl/notosanssc/NotoSansSC%5Bwght%5D.ttf' && \
+    curl -fL --retry 3 -o /usr/local/share/fonts/NotoEmoji-Regular.ttf \
+      'https://raw.githubusercontent.com/google/fonts/main/ofl/notoemoji/NotoEmoji%5Bwght%5D.ttf'
 
 # 下载 https://github.com/qjfoidnh/BaiduPCS-Go 二进制文件
 RUN mkdir -p /app/baidu-temp && \
