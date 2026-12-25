@@ -1,0 +1,195 @@
+# ==============================================================================
+# Linux arm64 构建工作流（CLI 可执行产物 + Docker 镜像产物）
+#
+# 放置位置：fork 仓库根目录的 .github/workflows/build-arm64.yml
+# 触发方式：推送任意 tag，或在 Actions 页面手动点击 "Run workflow"
+# 运行基座：GitHub 托管原生 ARM runner（ubuntu-24.04-arm），无需 QEMU 模拟
+#
+# 产物：
+#   1) biliLive-cli-linux-arm64.tar.gz —— 可直接运行的 CLI 目录包
+#      （含 index.cjs、arm64 原生依赖、ffmpeg/mesio/DanmakuFactory 等二进制、yamnet 模型）
+#      运行方式：tar -xzf ... && cd biliLive && ./start.sh
+#   2) biliLive-cli-linux-arm64-single —— 尝试用 @yao-pkg/pkg 打包的单文件
+#      （实验性：Node native addon 常导致 pkg 打包失败，故设为 continue-on-error）
+#   3) docker-<target>-arm64 —— fullstack / backend / frontend 三个镜像的 tar.gz
+#      加载方式：docker load -i <解压后的 tar>
+#
+# 已知风险：
+#   - scripts/install-bin.js 会请求 BililiveRecorder-CLI-linux-arm64.zip 等资源，
+#     若某个上游 release 缺少 arm64 资产，该步骤会失败，需按日志单独处理。
+#   - better-sqlite3 / onnxruntime-node / @napi-rs/canvas 需要 arm64 + Node 24 的
+#     预编译二进制，若无对应 prebuild 会回退到源码编译（需 build-essential / python3）。
+# ==============================================================================
+
+name: Build linux/arm64 (CLI + Docker)
+
+on:
+  push:
+    tags:
+      - "*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-arm64-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # 产物 1：CLI（linux/arm64），组装方式与官方 docker/Dockerfile 的 backend 阶段一致
+  # ---------------------------------------------------------------------------
+  cli-arm64:
+    name: CLI (linux/arm64)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          run_install: false
+
+      - name: Install Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: ".node-version"
+          cache: "pnpm"
+
+      - name: Install workspace dependencies
+        env:
+          ONNXRUNTIME_NODE_INSTALL_CUDA: skip
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Download arm64 binary dependencies
+        run: pnpm run install:bin
+
+      - name: Build base packages and CLI
+        run: |
+          pnpm run build:base
+          pnpm run --filter bililive-cli build
+          cd packages/CLI && node ./scripts/removeDev.js
+
+      - name: Assemble runnable CLI bundle
+        env:
+          ONNXRUNTIME_NODE_INSTALL_CUDA: skip
+        run: |
+          set -e
+          STAGE="dist-arm64/biliLive"
+          mkdir -p "$STAGE/bin" "$STAGE/models"
+
+          # 与后端镜像一致：复制 CLI 编译产物与 arm64 二进制
+          cp -a packages/CLI/lib/. "$STAGE/"
+          cp packages/CLI/package.json "$STAGE/package.json"
+          cp -a packages/app/resources/bin/. "$STAGE/bin/"
+
+          # 下载 yamnet 模型（与 docker/Dockerfile 的 models 阶段相同来源与校验）
+          curl --fail --location --retry 3 --connect-timeout 30 --max-time 600 \
+            -o "$STAGE/models/yamnet.onnx" \
+            https://huggingface.co/mydubber-org/yamnet-onnx/resolve/fc1697c/yamnet.onnx
+          echo "844ee869ca5426d12c6aa1876280c40099487bda74827da1ccbeeaffbe7143dd  $STAGE/models/yamnet.onnx" | sha256sum --check -
+          cp packages/shared/src/musicDetector/yamnet/MODEL-LICENSE "$STAGE/models/LICENSE"
+
+          # 安装 arm64 原生依赖（better-sqlite3 / onnxruntime-node / @napi-rs/canvas）
+          (cd "$STAGE" && npm install --force)
+
+          printf '#!/bin/sh\ncd "$(dirname "$0")"\nexec node index.cjs server --config config.json\n' > "$STAGE/start.sh"
+          chmod +x "$STAGE/start.sh"
+
+          tar -czf dist-arm64/biliLive-cli-linux-arm64.tar.gz -C dist-arm64 biliLive
+
+      - name: Upload CLI bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: biliLive-cli-linux-arm64
+          path: dist-arm64/biliLive-cli-linux-arm64.tar.gz
+          if-no-files-found: error
+
+      # 实验性：尝试生成单文件可执行文件；native addon 常导致失败，不阻塞主流程
+      - name: Try pkg single-file binary (experimental)
+        continue-on-error: true
+        working-directory: packages/CLI
+        run: pnpm exec pkg ./lib/index.cjs --output ./dist/biliLive --targets node22-linux-arm64
+
+      - name: Upload pkg single-file binary (if produced)
+        uses: actions/upload-artifact@v4
+        with:
+          name: biliLive-cli-linux-arm64-single
+          path: packages/CLI/dist/biliLive
+          if-no-files-found: ignore
+
+  # ---------------------------------------------------------------------------
+  # 产物 2：Docker 镜像（linux/arm64），复用官方 docker/Dockerfile
+  # ---------------------------------------------------------------------------
+  docker-arm64:
+    name: Docker ${{ matrix.target }} (linux/arm64)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: fullstack
+            image: bililive-tools
+            build_args: |
+              VITE_DEFAULT_SERVER=/api
+              VITE_FULLSTACK=true
+          - target: backend
+            image: bililive-tools-backend
+            build_args: ""
+          - target: frontend
+            image: bililive-tools-frontend
+            build_args: ""
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build arm64 image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./docker/Dockerfile
+          target: ${{ matrix.target }}
+          platforms: linux/arm64
+          build-args: ${{ matrix.build_args }}
+          tags: ${{ matrix.image }}:arm64
+          outputs: type=docker,dest=/tmp/${{ matrix.image }}-arm64.tar
+          cache-from: type=gha,scope=arm64-${{ matrix.target }}
+          cache-to: type=gha,scope=arm64-${{ matrix.target }},mode=max
+
+      - name: Compress image tar
+        run: gzip -f /tmp/${{ matrix.image }}-arm64.tar
+
+      - name: Upload Docker image
+        uses: actions/upload-artifact@v4
+        with:
+          name: docker-${{ matrix.target }}-arm64
+          path: /tmp/${{ matrix.image }}-arm64.tar.gz
+          if-no-files-found: error
+
+  # ---------------------------------------------------------------------------
+  # 附加：tag 触发时，将上述产物统一附加到对应的 GitHub Release
+  # ---------------------------------------------------------------------------
+  attach-to-release:
+    name: Attach artifacts to Release
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [cli-arm64, docker-arm64]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-artifacts
+          merge-multiple: true
+
+      - name: Upload release assets
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release-artifacts/*
+          fail_on_unmatched_files: false
