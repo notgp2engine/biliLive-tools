@@ -104,6 +104,11 @@ jobs:
           # 基于官方 docker/config.json 生成路径模板（/app 由启动时替换为实际目录）
           sed 's#/app#__APP_DIR__#g' docker/config.json > "$STAGE/config.json.template"
 
+      - name: Install system build dependencies
+        run: |
+         sudo apt-get update && sudo apt-get install -y --no-install-recommends \
+         xz-utils libfontconfig1-dev pkg-config build-essential python3
+
           # 安装 arm64 原生依赖（better-sqlite3 / onnxruntime-node / @napi-rs/canvas）
           (cd "$STAGE" && npm install --force)
 
