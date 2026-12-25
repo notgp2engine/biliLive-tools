@@ -14,9 +14,15 @@
 #   3) docker-<target>-arm64 —— fullstack / backend / frontend 三个镜像的 tar.gz
 #      加载方式：docker load -i <解压后的 tar>
 #
+# 依赖资产说明（原 renmu123 名下资产已随删库下线，本仓库已改造替换）：
+#   - ffmpeg/ffprobe -> yt-dlp/FFmpeg-Builds (GPL 全编码器静态包)
+#   - BililiveRecorder.Cli -> 官方 BililiveRecorder/BililiveRecorder v2.20.0
+#   - DanmakuFactory -> 上游 hihkm/DanmakuFactory dev 预编译包
+#   - Noto 字体 -> Google Fonts 官方源
+#   - mesio / audiowaveform / yamnet.onnx / BaiduPCS-Go / aliyunpan 均仍可用
 # 已知风险：
-#   - scripts/install-bin.js 会请求 BililiveRecorder-CLI-linux-arm64.zip 等资源，
-#     若某个上游 release 缺少 arm64 资产，该步骤会失败，需按日志单独处理。
+#   - 替代的 BililiveRecorder v2.x、DanmakuFactory 上游版与作者定制版可能存在
+#     命令参数/特性差异，需按实际功能回归验证。
 #   - better-sqlite3 / onnxruntime-node / @napi-rs/canvas 需要 arm64 + Node 24 的
 #     预编译二进制，若无对应 prebuild 会回退到源码编译（需 build-essential / python3）。
 # ==============================================================================
@@ -65,7 +71,9 @@ jobs:
         run: pnpm install --frozen-lockfile --ignore-scripts
 
       - name: Download arm64 binary dependencies
-        run: pnpm run install:bin
+        run: |
+          sudo apt-get update && sudo apt-get install -y xz-utils
+          pnpm run install:bin
 
       - name: Build base packages and CLI
         run: |
@@ -93,10 +101,19 @@ jobs:
           echo "844ee869ca5426d12c6aa1876280c40099487bda74827da1ccbeeaffbe7143dd  $STAGE/models/yamnet.onnx" | sha256sum --check -
           cp packages/shared/src/musicDetector/yamnet/MODEL-LICENSE "$STAGE/models/LICENSE"
 
+          # 基于官方 docker/config.json 生成路径模板（/app 由启动时替换为实际目录）
+          sed 's#/app#__APP_DIR__#g' docker/config.json > "$STAGE/config.json.template"
+
           # 安装 arm64 原生依赖（better-sqlite3 / onnxruntime-node / @napi-rs/canvas）
           (cd "$STAGE" && npm install --force)
 
-          printf '#!/bin/sh\ncd "$(dirname "$0")"\nexec node index.cjs server --config config.json\n' > "$STAGE/start.sh"
+          cat > "$STAGE/start.sh" <<'EOF'
+          #!/bin/sh
+          ROOT="$(cd "$(dirname "$0")" && pwd)"
+          sed "s#__APP_DIR__#$ROOT#g" config.json.template > config.json
+          mkdir -p "$ROOT/data" "$ROOT/video"
+          exec node index.cjs server --config config.json
+          EOF
           chmod +x "$STAGE/start.sh"
 
           tar -czf dist-arm64/biliLive-cli-linux-arm64.tar.gz -C dist-arm64 biliLive
