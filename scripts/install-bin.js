@@ -1,9 +1,12 @@
 // import { fileURLToPath } from "node:url";
+import { execFileSync } from "node:child_process";
 import fs from "fs-extra";
 import path from "node:path";
 import download from "download";
 import { SingleBar } from "cli-progress";
 import JSZip from "jszip";
+
+const BIN_DIR = "packages/app/resources/bin";
 
 async function unzip(zipFile, destination) {
   const zip = new JSZip();
@@ -30,7 +33,6 @@ async function downloadFile(url, desc, options = {}) {
   const progressBar = new SingleBar({
     format: "下载进度 |{bar}| {percentage}% | ETA: {eta}s",
     barCompleteChar: "\u2588",
-    barIncompleteChar: "\u2591",
     hideCursor: true,
   });
   progressBar.start(100, 0);
@@ -69,20 +71,22 @@ async function downloadMesio() {
   }
 
   const mesioUrl = `https://github.com/hua0512/rust-srec/releases/download/${version}/${assetName}`;
-  await downloadFile(mesioUrl, "packages/app/resources/bin", {
+  await downloadFile(mesioUrl, BIN_DIR, {
     filename: process.platform === "win32" ? "mesio.exe" : "mesio",
   });
   // 添加执行权限
   if (process.platform === "linux" || process.platform === "darwin") {
-    fs.chmodSync("packages/app/resources/bin/mesio", 0o755);
+    fs.chmodSync(path.join(BIN_DIR, "mesio"), 0o755);
   }
 }
 
 /**
  * 下载 BililiveRecorder 工具
+ * 原 renmu123/BililiveRecorder 已下线，改用官方上游 BililiveRecorder/BililiveRecorder
+ * 注意：官方上游为 v2.x，与作者定制的 v3.4.0 可能存在命令/参数差异
  */
 async function downloadBililiveRecorder() {
-  // https://github.com/renmu123/BililiveRecorder/releases
+  const version = "v2.20.0";
   const platforms = {
     win32: "win",
     darwin: "osx",
@@ -90,14 +94,14 @@ async function downloadBililiveRecorder() {
   const platform = platforms[process.platform] ?? process.platform;
   const arch = process.arch;
   const filename = `BililiveRecorder-CLI-${platform}-${arch}.zip`;
-  let url = `https://github.com/renmu123/BililiveRecorder/releases/download/v3.4.0/${filename}`;
+  const url = `https://github.com/BililiveRecorder/BililiveRecorder/releases/download/${version}/${filename}`;
 
   await downloadFile(url, ".");
-  await unzip(filename, "packages/app/resources/bin");
+  await unzip(filename, BIN_DIR);
 
   // 添加执行权限
   if (process.platform === "linux" || process.platform === "darwin") {
-    fs.chmodSync("packages/app/resources/bin/BililiveRecorder.Cli", 0o755);
+    fs.chmodSync(path.join(BIN_DIR, "BililiveRecorder.Cli"), 0o755);
   }
 }
 
@@ -125,7 +129,7 @@ async function downloadAudioWaveform() {
     const filename = `audiowaveform-${version}-${platform}.zip`;
     audioWaveformUrl = `${baseUrl}/${filename}`;
     await downloadFile(audioWaveformUrl, ".");
-    await unzip(filename, "packages/app/resources/bin");
+    await unzip(filename, BIN_DIR);
   } else if (platform === "macos") {
     console.error("macOS 平台暂不支持 audiowaveform 下载，请手动安装");
     return;
@@ -133,53 +137,101 @@ async function downloadAudioWaveform() {
     console.warn("下载的是debian12版本");
     const filename = `audiowaveform_${version}-1-12_${arch}`;
     audioWaveformUrl = `${baseUrl}/${filename}.deb`;
-    await downloadFile(audioWaveformUrl, "packages/app/resources/bin", {
+    await downloadFile(audioWaveformUrl, BIN_DIR, {
       filename: "audiowaveform.deb",
     });
-    fs.chmodSync("packages/app/resources/bin/audiowaveform.deb", 0o755);
+    fs.chmodSync(path.join(BIN_DIR, "audiowaveform.deb"), 0o755);
   }
 }
 
 /**
  * 下载 DanmakuFactory 工具
+ * 原 renmu123/DanmakuFactory 已下线，改用上游 hihkm/DanmakuFactory 的 dev 预编译包
+ * 注意：上游为开源原版，与作者定制的 v2.1.2 可能存在参数/特性差异
  */
 async function downloadDanmakuFactory() {
-  // https://github.com/renmu123/DanmakuFactory
-
-  let arch = process.arch;
-  if (process.platform === "linux" || process.platform === "darwin") {
-    if (arch === "x64") {
-      arch = "x86_64";
-    }
-  }
-
-  const platforms = {
+  const platformMap = {
     win32: "windows",
     darwin: "macosx",
+    linux: "linux",
   };
-  const platform = platforms[process.platform] ?? process.platform;
-  const filename = `DanmakuFactory-${platform}-${arch}-CLI.zip`;
-  let url = `https://github.com/renmu123/DanmakuFactory/releases/download/v2.1.2/${filename}`;
+  const platform = platformMap[process.platform];
+  // Windows 资产用 x64/arm64，Linux/macOS 用 x86_64/arm64
+  const arch =
+    process.platform === "win32"
+      ? process.arch
+      : { x64: "x86_64", arm64: "arm64" }[process.arch];
+  if (!platform || !arch) {
+    throw new Error(`DanmakuFactory 暂不支持平台: ${process.platform}-${process.arch}`);
+  }
+
+  const isZip = process.platform === "win32";
+  const ext = isZip ? "zip" : "tar.gz";
+  const filename = `DanmakuFactory-dev-${platform}-${arch}-CLI.${ext}`;
+  const url = `https://github.com/hihkm/DanmakuFactory/releases/download/dev/${filename}`;
 
   await downloadFile(url, ".");
-  await unzip(filename, "packages/app/resources/bin");
+  fs.ensureDirSync(BIN_DIR);
+  if (isZip) {
+    await unzip(filename, BIN_DIR);
+  } else {
+    execFileSync("tar", ["-xzf", filename, "-C", BIN_DIR], { stdio: "inherit" });
+  }
 
-  // 添加执行权限
-  if (process.platform === "linux") {
-    fs.chmodSync("packages/app/resources/bin/DanmakuFactory", 0o755);
+  if (process.platform === "linux" || process.platform === "darwin") {
+    fs.chmodSync(path.join(BIN_DIR, "DanmakuFactory"), 0o755);
   }
 }
 
 /**
- * 下载基础二进制文件
+ * 下载基础二进制文件（ffmpeg + ffprobe）
+ * 原 renmu123/biliLive-tools 的 ${platform}-${arch}-2.5.0.zip 已随删库下线，
+ * 改用 yt-dlp/FFmpeg-Builds 的 GPL 全编码器静态构建（含 libx264/x265/SVT-AV1/QSV/NVEnc）
  */
 async function downloadBaseBinary() {
-  const filename = `${process.platform}-${process.arch}-2.5.0.zip`;
-  const downloadUrl = `https://github.com/renmu123/biliLive-tools/releases/download/0.2.1/${filename}`;
-  console.log(`下载 ${downloadUrl}`);
+  const platform = process.platform;
+  const arch = process.arch;
+  const target = `${platform}-${arch}`;
 
-  await downloadFile(downloadUrl, ".");
-  await unzip(filename, "packages/app/resources");
+  fs.ensureDirSync(BIN_DIR);
+
+  if (platform === "linux") {
+    const suffixMap = { x64: "linux64", arm64: "linuxarm64" };
+    const suffix = suffixMap[arch];
+    if (!suffix) throw new Error(`基础二进制包暂不支持平台: ${target}`);
+    const pkg = `ffmpeg-master-latest-${suffix}-gpl`;
+    const filename = `${pkg}.tar.xz`;
+    const url = `https://github.com/yt-dlp/FFmpeg-Builds/releases/download/latest/${filename}`;
+    console.log(`下载 ${url}`);
+    await downloadFile(url, ".", { filename });
+    execFileSync(
+      "tar",
+      ["-xJf", filename, "-C", BIN_DIR, "--strip-components=2",
+        `${pkg}/bin/ffmpeg`, `${pkg}/bin/ffprobe`],
+      { stdio: "inherit" },
+    );
+    fs.removeSync(filename);
+  } else if (platform === "win32") {
+    const suffixMap = { x64: "win64", arm64: "winarm64" };
+    const suffix = suffixMap[arch];
+    if (!suffix) throw new Error(`基础二进制包暂不支持平台: ${target}`);
+    const pkg = `ffmpeg-master-latest-${suffix}-gpl`;
+    const filename = `${pkg}.zip`;
+    const url = `https://github.com/yt-dlp/FFmpeg-Builds/releases/download/latest/${filename}`;
+    console.log(`下载 ${url}`);
+    await downloadFile(url, ".", { filename });
+    const zip = await JSZip.loadAsync(fs.readFileSync(filename));
+    for (const name of ["ffmpeg.exe", "ffprobe.exe"]) {
+      const entry = zip.file(`${pkg}/bin/${name}`) ?? zip.file(`bin/${name}`);
+      if (!entry) throw new Error(`压缩包缺少文件: ${name}`);
+      fs.writeFileSync(path.join(BIN_DIR, name), await entry.async("nodebuffer"));
+    }
+    fs.removeSync(filename);
+  } else {
+    throw new Error(
+      `原基础二进制包已下线，macOS 请手动安装 ffmpeg/ffprobe 并放入 ${BIN_DIR}（平台: ${target}）`,
+    );
+  }
 }
 
 async function downloadBin() {
