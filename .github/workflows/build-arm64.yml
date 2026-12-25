@@ -23,8 +23,9 @@
 # 已知风险：
 #   - 替代的 BililiveRecorder v2.x、DanmakuFactory 上游版与作者定制版可能存在
 #     命令参数/特性差异，需按实际功能回归验证。
-#   - better-sqlite3 / onnxruntime-node / @napi-rs/canvas 需要 arm64 + Node 24 的
-#     预编译二进制，若无对应 prebuild 会回退到源码编译（需 build-essential / python3）。
+#   - font-ls / better-sqlite3 / @napi-rs/canvas 等原生模块在 arm64 + Node 24 若
+#     无对应 prebuild 会回退源码编译；工作流已预装 libfontconfig1-dev / build-essential /
+#     python3（font-ls 的 Linux 编译依赖 fontconfig 头文件，缺此会报 fontconfig.h 找不到）。
 # ==============================================================================
 
 name: Build linux/arm64 (CLI + Docker)
@@ -70,10 +71,19 @@ jobs:
           ONNXRUNTIME_NODE_INSTALL_CUDA: skip
         run: pnpm install --frozen-lockfile --ignore-scripts
 
-      - name: Download arm64 binary dependencies
+      - name: Install system build dependencies
         run: |
-          sudo apt-get update && sudo apt-get install -y xz-utils
-          pnpm run install:bin
+          # font-ls 在 arm64 无 prebuild，会回退 node-gyp 源码编译，需 fontconfig 头文件；
+          # better-sqlite3 / @napi-rs/canvas 等若无 prebuild 也需要编译工具链
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends \
+            xz-utils \
+            libfontconfig1-dev \
+            pkg-config \
+            build-essential \
+            python3
+
+      - name: Download arm64 binary dependencies
+        run: pnpm run install:bin
 
       - name: Build base packages and CLI
         run: |
@@ -104,13 +114,13 @@ jobs:
           # 基于官方 docker/config.json 生成路径模板（/app 由启动时替换为实际目录）
           sed 's#/app#__APP_DIR__#g' docker/config.json > "$STAGE/config.json.template"
 
-      - name: Install system build dependencies
-        run: |
-         sudo apt-get update && sudo apt-get install -y --no-install-recommends \
-         xz-utils libfontconfig1-dev pkg-config build-essential python3
-
-          # 安装 arm64 原生依赖（better-sqlite3 / onnxruntime-node / @napi-rs/canvas）
-          (cd "$STAGE" && npm install --force)
+          # 安装 arm64 原生依赖（better-sqlite3 / onnxruntime-node / @napi-rs/canvas / font-ls）
+          # runner 自带 npm 11.16.0 在 --force 下的 peer 解析存在 arborist bug
+          # (Cannot read properties of null (reading 'matches'))，升级 npm 并改用
+          # --legacy-peer-deps 规避；ONNXRUNTIME_NODE_INSTALL_CUDA=skip 由 step env 提供
+          npm install -g npm@11.21.3
+          npm cache clean --force
+          (cd "$STAGE" && npm install --legacy-peer-deps)
 
           cat > "$STAGE/start.sh" <<'EOF'
           #!/bin/sh
