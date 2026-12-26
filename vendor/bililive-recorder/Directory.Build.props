@@ -1,0 +1,37 @@
+<Project>
+    <PropertyGroup>
+        <Copyright>Copyright © 2018-2026 Genteure</Copyright>
+        <Authors>Genteure</Authors>
+        <Company>$(Authors)</Company>
+        <LangVersion>11.0</LangVersion>
+        <Nullable>enable</Nullable>
+        <!-- 固定版本号（与 GitVersionInformation.cs 保持一致），不依赖 git 历史/tag -->
+        <Version>2.20.0</Version>
+        <AssemblyVersion>2.20.0.0</AssemblyVersion>
+        <FileVersion>2.20.0.0</FileVersion>
+        <InformationalVersion>2.20.0+downloader.1</InformationalVersion>
+        <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    </PropertyGroup>
+    <Target Name="_DisableCommandLineWarnings" BeforeTargets="ValidateCommandLineProperties">
+        <!-- Disable warning message -->
+        <!-- warning NETSDK1179: One of '- -self-contained' or '- -no-self-contained' options are required when '- -runtime' is used. -->
+        <!--<Message Importance="High" Text="DEBUG1: $(_CommandLineDefinedRuntimeIdentifier) $(_CommandLineDefinedSelfContained) $(TargetFrameworkIdentifier) $([MSBuild]::VersionGreaterThanOrEquals($(TargetFrameworkVersion), '6.0'))"/>-->
+        <PropertyGroup 
+            Condition="'$(_CommandLineDefinedRuntimeIdentifier)' == 'true' and
+                   '$(TargetFrameworkIdentifier)' == '.NETCoreApp' and
+                   $([MSBuild]::VersionGreaterThanOrEquals($(TargetFrameworkVersion), '6.0'))">
+            <_CommandLineDefinedSelfContained>true</_CommandLineDefinedSelfContained>
+        </PropertyGroup>
+        <!--<Message Importance="High" Text="DEBUG12 $(_CommandLineDefinedRuntimeIdentifier) $(_CommandLineDefinedSelfContained) $(TargetFrameworkIdentifier) $([MSBuild]::VersionGreaterThanOrEquals($(TargetFrameworkVersion), '6.0'))"/>-->
+    </Target>
+    <ItemGroup>
+        <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" Version="3.3.3">
+            <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+            <PrivateAssets>all</PrivateAssets>
+        </PackageReference>
+    </ItemGroup>
+    <ItemGroup>
+        <AdditionalFiles Include="$(MSBuildThisFileDirectory)BannedSymbols.txt" Link="BannedSymbols.txt"/>
+        <Compile Include="$(MSBuildThisFileDirectory)GitVersionInformation.cs" Link="GitVersionInformation.cs"/>
+    </ItemGroup>
+</Project>

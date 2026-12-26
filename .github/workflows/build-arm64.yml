@@ -16,13 +16,13 @@
 #
 # 依赖资产说明（原 renmu123 名下资产已随删库下线，本仓库已改造替换）：
 #   - ffmpeg/ffprobe -> yt-dlp/FFmpeg-Builds (GPL 全编码器静态包)
-#   - BililiveRecorder.Cli -> 官方 BililiveRecorder/BililiveRecorder v2.20.0
+#   - BililiveRecorder.Cli -> 本仓库 Release（由 build-recorder.yml 从 vendor/bililive-recorder
+#     构建，官方 v2.20.0 + downloader 补丁），需先推送 recorder-v* tag 产出 Release 附件
 #   - DanmakuFactory -> 上游 hihkm/DanmakuFactory dev 预编译包
 #   - Noto 字体 -> Google Fonts 官方源
 #   - mesio / audiowaveform / yamnet.onnx / BaiduPCS-Go / aliyunpan 均仍可用
 # 已知风险：
-#   - 替代的 BililiveRecorder v2.x、DanmakuFactory 上游版与作者定制版可能存在
-#     命令参数/特性差异，需按实际功能回归验证。
+#   - DanmakuFactory 上游版与作者定制版可能存在命令参数/特性差异，需按实际功能回归验证。
 #   - font-ls / better-sqlite3 / @napi-rs/canvas 等原生模块在 arm64 + Node 24 若
 #     无对应 prebuild 会回退源码编译；工作流已预装 libfontconfig1-dev / build-essential /
 #     python3（font-ls 的 Linux 编译依赖 fontconfig 头文件，缺此会报 fontconfig.h 找不到）。
@@ -34,6 +34,7 @@ on:
   push:
     tags:
       - "*"
+      - "!recorder-v*"
   workflow_dispatch:
 
 permissions:

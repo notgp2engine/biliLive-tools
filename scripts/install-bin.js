@@ -82,11 +82,17 @@ async function downloadMesio() {
 
 /**
  * 下载 BililiveRecorder 工具
- * 原 renmu123/BililiveRecorder 已下线，改用官方上游 BililiveRecorder/BililiveRecorder
- * 注意：官方上游为 v2.x，与作者定制的 v3.4.0 可能存在命令/参数差异
+ * 原 renmu123/BililiveRecorder（定制 v3.4.0，带 downloader 子命令）已下线；
+ * 官方上游 BililiveRecorder/BililiveRecorder v2.x 没有 downloader 子命令。
+ * 因此改为从本仓库的 Release 下载：由 .github/workflows/build-recorder.yml
+ * 从 vendor/bililive-recorder（官方 v2.20.0 + downloader 补丁）构建的全平台产物。
+ * 可通过环境变量 BILIREC_REPO / BILIREC_VERSION 覆盖。
  */
+const BILIREC_REPO = process.env.BILIREC_REPO || "notgp2engine/biliLive-tools";
+const BILIREC_VERSION = process.env.BILIREC_VERSION || "recorder-v2.20.0-dl1";
+
 async function downloadBililiveRecorder() {
-  const version = "v2.20.0";
+  const version = BILIREC_VERSION;
   const platforms = {
     win32: "win",
     darwin: "osx",
@@ -94,7 +100,7 @@ async function downloadBililiveRecorder() {
   const platform = platforms[process.platform] ?? process.platform;
   const arch = process.arch;
   const filename = `BililiveRecorder-CLI-${platform}-${arch}.zip`;
-  const url = `https://github.com/BililiveRecorder/BililiveRecorder/releases/download/${version}/${filename}`;
+  const url = `https://github.com/${BILIREC_REPO}/releases/download/${version}/${filename}`;
 
   await downloadFile(url, ".");
   await unzip(filename, BIN_DIR);
