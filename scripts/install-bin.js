@@ -29,6 +29,16 @@ async function unzip(zipFile, destination) {
 }
 
 async function downloadFile(url, desc, options = {}) {
+  // 仓库设为私有后，Release 附件需要鉴权：仅对本仓库的地址附加令牌，避免把令牌发给第三方主机
+  const isOwnRepo =
+    url.startsWith(`https://github.com/${BILIREC_REPO}/`) ||
+    url.startsWith(`https://api.github.com/repos/${BILIREC_REPO}/`);
+  if (isOwnRepo && BILIREC_TOKEN) {
+    options = {
+      ...options,
+      headers: { ...(options.headers || {}), authorization: `Bearer ${BILIREC_TOKEN}` },
+    };
+  }
   const downloader = download(url, desc, options);
   const progressBar = new SingleBar({
     format: "下载进度 |{bar}| {percentage}% | ETA: {eta}s",
@@ -87,9 +97,12 @@ async function downloadMesio() {
  * 因此改为从本仓库的 Release 下载：由 .github/workflows/build-recorder.yml
  * 从 vendor/bililive-recorder（官方 v2.20.0 + downloader 补丁）构建的全平台产物。
  * 可通过环境变量 BILIREC_REPO / BILIREC_VERSION 覆盖。
+ * 若仓库为私有，需提供令牌用于下载本仓库 Release 附件：
+ *   BILIREC_TOKEN（优先）或 GITHUB_TOKEN / GH_TOKEN（Actions 自动提供 secrets.GITHUB_TOKEN）。
  */
 const BILIREC_REPO = process.env.BILIREC_REPO || "notgp2engine/biliLive-tools";
 const BILIREC_VERSION = process.env.BILIREC_VERSION || "recorder-v2.20.0-dl1";
+const BILIREC_TOKEN = process.env.BILIREC_TOKEN || process.env.GITHUB_TOKEN || process.env.GH_TOKEN || "";
 
 async function downloadBililiveRecorder() {
   const version = BILIREC_VERSION;

@@ -39,9 +39,12 @@ FROM base AS backend-build
 RUN pnpm run --filter bililive-cli build && cd packages/CLI && node ./scripts/removeDev.js
 
 # 下载二进制依赖（解压 .tar.xz 需要 xz-utils）
-RUN apt-get update && apt-get install -y --no-install-recommends xz-utils && \
+# 仓库为私有后 Release 附件需要鉴权：通过 BuildKit secret（id=github_token）注入令牌，
+# 未提供时按公开仓库处理（secret 挂载 required=false）。
+RUN --mount=type=secret,id=github_token \
+    apt-get update && apt-get install -y --no-install-recommends xz-utils && \
     rm -rf /var/lib/apt/lists/* && \
-    pnpm run install:bin
+    GITHUB_TOKEN="$(cat /run/secrets/github_token 2>/dev/null || true)" pnpm run install:bin
 
 # 下载字体文件（原 renmu123 release 已下线，改用 Google Fonts 官方源）
 RUN curl -fL --retry 3 -o /usr/local/share/fonts/NotoSansSC-Regular.ttf \

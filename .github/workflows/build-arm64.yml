@@ -52,6 +52,9 @@ jobs:
     name: CLI (linux/arm64)
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
+    env:
+      # 仓库为私有后，install-bin 下载本仓库 Release 附件需要令牌
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -191,6 +194,9 @@ jobs:
           target: ${{ matrix.target }}
           platforms: linux/arm64
           build-args: ${{ matrix.build_args }}
+          # 私有仓库：通过 BuildKit secret 把令牌传给 Dockerfile 内的 install:bin
+          secrets: |
+            github_token=${{ secrets.GITHUB_TOKEN }}
           tags: ${{ matrix.image }}:arm64
           outputs: type=docker,dest=/tmp/${{ matrix.image }}-arm64.tar
           cache-from: type=gha,scope=arm64-${{ matrix.target }}
